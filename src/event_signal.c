@@ -67,6 +67,8 @@ void event_signal_flush(void)
         return;
     }
 
+    close_inherited_descriptors();
+
     int size  = sizeof(struct event_signal);
     int count = g_signal_storage.used / size;
 

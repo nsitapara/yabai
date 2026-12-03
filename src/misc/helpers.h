@@ -460,6 +460,18 @@ static bool get_config_file(char *restrict filename, char *restrict buffer, int 
     return file_exists(buffer);
 }
 
+//
+// NOTE: A child that goes on to exec must not keep the daemon's descriptors. A client socket that a signal
+// action or the config script inherits stays open until that script exits, and its client waits that long
+// for the end of our reply: a command sent right after a space change took seconds to return.
+//
+static inline void close_inherited_descriptors(void)
+{
+    int max = getdtablesize();
+    if (max > 4096) max = 4096;
+    for (int fd = 3; fd < max; ++fd) close(fd);
+}
+
 static void exec_config_file(char *config_file, int config_file_size)
 {
     if (config_file[0] == '\0' && !get_config_file("yabairc", config_file, config_file_size)) {
@@ -476,6 +488,8 @@ static void exec_config_file(char *config_file, int config_file_size)
 
     int pid = fork();
     if (pid == 0) {
+        close_inherited_descriptors();
+
         char **exec = file_can_execute(config_file)
                     ? (char*[]){ "/usr/bin/env", "sh", "-c", config_file, NULL}
                     : (char*[]){ "/usr/bin/env", "sh", config_file, NULL};

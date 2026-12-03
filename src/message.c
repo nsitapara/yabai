@@ -3124,6 +3124,9 @@ static void *message_loop_run(void *context)
         int sockfd = accept(g_message_loop.sockfd, NULL, 0);
         if (sockfd == -1) continue;
 
+        // NOTE: See close_inherited_descriptors. This covers children that are forked elsewhere.
+        fcntl(sockfd, F_SETFD, FD_CLOEXEC | fcntl(sockfd, F_GETFD));
+
         event_loop_post(&g_event_loop, DAEMON_MESSAGE, NULL, sockfd);
     }
 
