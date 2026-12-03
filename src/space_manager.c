@@ -967,6 +967,9 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
 {
     static uint64_t last_gesture_sid = 0;
     static uint64_t last_gesture_time = 0;
+    static uint64_t pending_gesture_sid = 0;
+    static uint32_t pending_gesture_did = 0;
+    static uint64_t pending_gesture_time = 0;
 
     //
     // NOTE: A space that is gone (e.g. removed while Mission Control was open) has no index. Its display then
@@ -993,6 +996,27 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
         return true;
     }
 
+    //
+    // NOTE: Upstream (#2823) refuses a gesture while the one before it has not changed space yet, because
+    // the Dock can leave the desktop black when two overlap. A refusal would drop the user's press, so
+    // wait for the earlier gesture to land instead, and then read again which space we start from.
+    // SPACE_CHANGED is handled on this thread and cannot clear the flag while we wait, so ask the
+    // WindowServer. The wait ends 300ms after that gesture at the latest: a gesture the Dock ignored
+    // must not hold up the next one.
+    //
+
+    if (__atomic_load_n(&__pending_synthesized_gesture, __ATOMIC_ACQUIRE) && pending_gesture_sid) {
+        while (display_space_id(pending_gesture_did) != pending_gesture_sid) {
+            uint64_t waited = read_os_timer();
+            if (waited < pending_gesture_time || (waited - pending_gesture_time) / 1000000ULL >= 300) break;
+            usleep(4000);
+        }
+
+        cur_index = space_manager_mission_control_index(display_space_id(new_did));
+        if (cur_index <= 0) return false;
+        now = read_os_timer();
+    }
+
     last_gesture_sid = new_sid;
     last_gesture_time = now;
     __atomic_store_n(&__last_space_change_time, now, __ATOMIC_RELEASE);
@@ -1002,6 +1026,11 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
         display_manager_focus_display(new_did, new_sid);
         return true;
     }
+
+    pending_gesture_sid = new_sid;
+    pending_gesture_did = new_did;
+    pending_gesture_time = now;
+    __atomic_store_n(&__pending_synthesized_gesture, true, __ATOMIC_RELEASE);
 
     CGPoint point = display_center(new_did);
     uint32_t cur_did = display_manager_cursor_display_id();
@@ -1106,6 +1135,8 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
 fail:
     last_gesture_sid = 0;
     last_gesture_time = 0;
+    pending_gesture_sid = 0;
+    __atomic_store_n(&__pending_synthesized_gesture, false, __ATOMIC_RELEASE);
     return false;
 }
 #pragma clang diagnostic pop

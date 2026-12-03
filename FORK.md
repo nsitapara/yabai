@@ -4,10 +4,13 @@ This branch is [Christian-SC26/yabai](https://github.com/Christian-SC26/yabai)
 v7.1.39 plus the fixes our desk needs. Our setup runs macOS 27 with SIP enabled
 and no scripting addition, so spaces switch through the Dock gesture path.
 Upstream is [asmvik/yabai](https://github.com/asmvik/yabai). Christian-SC26 is
-upstream dd84572 (v7.1.25) plus 88 commits.
+upstream dd84572 (v7.1.25) plus 88 commits. The branch has since merged
+Christian-SC26 v7.1.40 and upstream master up to 477e859 (2026-11-24).
 
 The work lives on branch `macos27-combined`. To take a new Christian-SC26
-release, merge `christian/master` into it and rerun the checks below.
+release, merge `christian/master` into it and rerun the checks below. To take
+upstream, merge `upstream/master` the same way and read
+[Upstream changes this fork adapts](#upstream-changes-this-fork-adapts) first.
 
 ## What this branch adds
 
@@ -27,6 +30,16 @@ new and have only been built and checked offline. See each commit for details.
 | fix(window) busy app | Retry a window whose app was blocked when it opened (keychain prompts) | new |
 | fix(mission-control) | Run the delayed focus restore on the event loop, and never restore to a removed space | new |
 
+## Upstream changes this fork adapts
+
+Two upstream fixes overlap code this fork changed. They are merged, but behave
+differently here. Keep both adaptations when merging upstream again.
+
+| Upstream | Upstream behaviour | Here |
+|---|---|---|
+| 477e859, #2823 black desktop on rapid switches | `space --focus` fails while the previous synthesized gesture has not changed space yet | The next gesture waits for the earlier one to land, for at most 300 ms after it was posted, then reads the current space again and posts. No press is refused. `SPACE_CHANGED` clears the pending flag before its early returns, and a failed gesture clears it too. |
+| 0b4818b, #2851 Mission Control on macOS 27 | A type 3 space appearing posts Mission Control enter, and its destruction posts exit | `mission_control_is_active` stays the only source of enter and exit. The type 3 space events only make it look again. Posting from both would report each session twice and restore focus twice. |
+
 ## Build
 
 ```sh
@@ -40,7 +53,7 @@ before an ad-hoc `codesign --sign -`. Do not use `make sign`, `make archive`,
 `scripts/install.sh` or `scripts/release.sh`, which publish or install
 Christian-SC26's release.
 
-`yabai --version` still prints the fork's version (v7.1.39), so check the
+`yabai --version` still prints the fork's version (v7.1.40), so check the
 binary's path or the commit to tell this build apart.
 
 ## Tests
@@ -57,6 +70,9 @@ real gestures, clicks and window moves. Run them only in a throwaway VM.
 ## Live checks before relying on a build
 
 - Cmd+1 → 2 → 3 → 2 pressed quickly, then jumps 4 → 1 and 6 → 1. Every press lands.
+  The desktop never stays black after the quick presses.
+- Open Mission Control and cancel it with Escape, then open it and click a window on
+  another space. `mission_control_enter` and `mission_control_exit` fire once each.
 - Cmd+number to the other display's space, then Alt+Tab back. `display --focus next`
   fires display_changed.
 - Close and reopen ChatGPT and Spotify. No gap is left, and the tile comes back.
@@ -71,7 +87,9 @@ real gestures, clicks and window moves. Run them only in a throwaway VM.
 - The fork's Mission Control heuristic, which scans Dock and WindowManager
   windows at layers 16-19 (`mission_control_is_active`). If those windows appear
   outside Mission Control, revert to upstream's mode check. Move the 1204
-  registration back at the same time.
+  registration back at the same time. Since 0b4818b upstream detects Mission
+  Control on macOS 27 from its type 3 space instead; that would replace the
+  window scan, which many event handlers run (at most once per 50 ms).
 - The fork's `window_manager_focus_window_with_raise` rewrite. Revert to
   upstream if Ctrl+Tab or Cmd+arrow leaves keyboard focus behind.
 - `mouse_bsp_live_resize`, which now defaults to on. Set it in yabairc to
